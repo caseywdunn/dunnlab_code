@@ -52,8 +52,9 @@ readiness when that assessment is requested.
 ### Style and conventions
 
 - [ ] Does the code follow lab conventions (see `dunnlab-coding-defaults` skill)?
-- [ ] Is formatting consistent (ran through `ruff format`/`styler`/`cargo fmt`)?
+- [ ] Is formatting consistent (ran through `ruff format`/`air format`/`cargo fmt`)?
 - [ ] Are linters clean (`ruff check`/`lintr`/`clippy`)?
+- [ ] Is Python configuration in `pyproject.toml`, and is a lockfile committed and current with the dependency specification?
 - [ ] Are variable and function names descriptive and consistent with the codebase?
 
 ### Documentation

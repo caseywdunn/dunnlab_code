@@ -43,7 +43,19 @@ EOF
 
 Create the same ruleset for `dev` by changing the name and `refs/heads/main`. Check the result with `gh api repos/OWNER/REPO/rulesets`.
 
-Rulesets on private repositories require a paid GitHub plan. Without one, keep the rules in `AGENTS.md` and `CONTRIBUTING.md`, and add a local `pre-push` hook that refuses pushes to `main`.
+Rulesets on private repositories require a paid GitHub plan. Without one, keep the rules in `AGENTS.md` and `CONTRIBUTING.md`, and add a local hook that refuses pushes to `main` to the project's `.pre-commit-config.yaml`, adding `pre-push` to its `default_install_hook_types`:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: no-push-to-main
+        name: Refuse pushes to main
+        entry: bash -c '[[ "$PRE_COMMIT_REMOTE_BRANCH" != refs/heads/main ]] || { echo "Push to main refused; open a pull request." >&2; exit 1; }'
+        language: system
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
+```
 
 ## Continuous integration
 

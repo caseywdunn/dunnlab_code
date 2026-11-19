@@ -53,7 +53,7 @@ The settings file uses three arrays — `allow`, `ask`, and `deny`. Tool permiss
       "Bash(pytest:*)",
       "Bash(ruff check:*)",
       "Bash(ruff format:*)",
-      "Bash(mypy:*)"
+      "Bash(pyright:*)"
     ],
     "deny": [
       "Read(~/.ssh/**)",

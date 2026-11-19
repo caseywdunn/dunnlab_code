@@ -8,7 +8,7 @@ Throughout, `X.Y.Z` is the version being released.
 
 Keep one script, for example `scripts/release-check` or a `make release-check` target, that an agent or a person runs locally and CI runs on PRs into `main`. It exits non-zero on any failure. It runs:
 
-- the formatter in check mode (`ruff format --check`, `cargo fmt --check`, or `styler` with a diff check);
+- the formatter in check mode (`ruff format --check`, `cargo fmt --check`, or `air format --check`);
 - the linter with warnings as errors (`ruff check`, `cargo clippy -- -D warnings`, `lintr`);
 - the full test suite, including integration tests;
 - a version check: the version file and `CHANGELOG.md` agree, and the changelog has entries for the release; and

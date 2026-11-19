@@ -4,8 +4,8 @@ description: >
   YCRC HPC cluster reference for the Dunn Lab. Use when writing SLURM
   batch scripts, configuring job resources, managing storage, or running
   analyses or coding agents on Bouchet, McCleary, or Misha clusters. Covers
-  partitions, storage, job scheduling, the Bouchet agent partition, and
-  cluster-specific details.
+  partitions, storage, job scheduling, conda and Apptainer environments within
+  file quotas, the Bouchet agent partition, and cluster-specific details.
 ---
 
 # YCRC HPC Clusters
@@ -336,18 +336,18 @@ Snakemake with `--executor slurm` (via `snakemake-executor-plugin-slurm`) submit
 
 ```bash
 module load miniconda
-conda create -n snakemake -c conda-forge -c bioconda snakemake snakemake-executor-plugin-slurm
-conda activate snakemake
+conda env create -f environment.yml   # project env, includes snakemake and snakemake-executor-plugin-slurm
+conda activate <project-env>
 ```
 
 ### Running
 
 ```bash
 # Dry run first
-snakemake -n --executor slurm
+snakemake -n --profile slurm
 
 # Execute
-snakemake --executor slurm --jobs 50
+snakemake --profile slurm
 ```
 
 ### Per-rule resources in Snakefile
@@ -377,7 +377,15 @@ default-resources:
   mem_mb: 5000
   cpus_per_task: 1
 latency-wait: 120
+software-deployment-method:
+  - conda
+  - apptainer
+conda-prefix: /nfs/roberts/project/pi_<netid>/shared/snakemake-conda
+apptainer-prefix: /nfs/roberts/project/pi_<netid>/shared/apptainer
+apptainer-args: "--bind /nfs/roberts"
 ```
+
+These paths are for Bouchet; on McCleary or Misha use the equivalent directory in that cluster's project storage. The shared prefixes mean an identical rule environment or image is built once for the whole lab, not once per project and person. See [Environments and file quotas](#environments-and-file-quotas).
 
 Then run: `snakemake --profile slurm`
 
@@ -386,37 +394,72 @@ Then run: `snakemake --profile slurm`
 ```bash
 tmux new -s pipeline
 module load miniconda
-conda activate snakemake
-snakemake --executor slurm --jobs 50
+conda activate <project-env>
+snakemake --profile slurm
 # Ctrl-b d to detach; tmux attach -t pipeline to reconnect
 ```
 
 ---
 
-## Conda environment management
+## Environments and file quotas
 
-Prefer **conda/mamba** over pip. Always use **conda-forge** as the primary channel. Add **bioconda** when bioinformatics tools are needed.
+File count, not size, is usually the limit that environments hit: home allows 500K files, project 5M. A single conda environment is often 30K–100K+ files, and conda's package cache holds another copy of everything.
+
+- **Keep the package cache and environments together in project storage**, never in home or scratch. On the same filesystem conda hardlinks files from the cache instead of copying them. Check where both go with `conda config --show envs_dirs pkgs_dirs`. YCRC's `StdEnv` sets `CONDA_ENVS_PATH`, and environment variables override `~/.condarc`, so if either points outside project storage, export `CONDA_ENVS_PATH` and `CONDA_PKGS_DIRS` to directories under project storage (`/nfs/roberts/project/pi_<netid>/` on Bouchet) in `~/.bashrc`.
+
+- **Run `conda clean --all`** after creating or updating environments, and remove environments for finished projects (`conda env remove -n <env>`); the committed specification recreates them.
+- **One environment per project.** Add a separate environment only for tools that cannot be resolved together with it (see `dunnlab-workflow-design`).
+- **Snakemake builds rule environments and images in the shared lab prefixes** set in the [Snakemake profile](#snakemake-profile-recommended), never in each project's `.snakemake/`.
+- **Check file counts** with `getquota`, and find the largest directories with `du --inodes -d1 <dir> | sort -n | tail`.
+
+### Apptainer containers
+
+Use [Apptainer](https://apptainer.org/docs/user/latest/) images for bioinformatics tools that cannot be resolved together with the project environment, and for nf-core pipelines. Workflow rules follow the environment convention in `dunnlab-workflow-design`. An image is a single `.sif` file, so it barely counts against the file quota, and it runs identically on every cluster. Docker does not run on YCRC clusters; Apptainer runs Docker images directly.
+
+```bash
+# Pull a BioContainers image into the shared lab image directory (Bouchet paths shown).
+# Copy the exact tag from https://quay.io/organization/biocontainers
+apptainer pull /nfs/roberts/project/pi_<netid>/shared/apptainer/<tool>_<tag>.sif \
+  docker://quay.io/biocontainers/<tool>:<tag>
+
+apptainer exec --bind /nfs/roberts /nfs/roberts/project/pi_<netid>/shared/apptainer/<tool>_<tag>.sif <command>
+```
+
+Pin images by tag, keep them in the shared directory instead of per-user copies, and set `APPTAINER_CACHEDIR` to scratch so the layer cache does not fill home. For Snakemake, the profile above points rule images to this directory; for Nextflow, set `NXF_APPTAINER_CACHEDIR` to it.
+
+### Conda
+
+Prefer **conda/mamba** over pip. Use **conda-forge** first, then **bioconda**, set once in `~/.condarc`. Do not use the Anaconda `defaults` channel or the `anaconda` metapackage.
+
+```yaml
+channels:
+  - conda-forge
+  - bioconda
+channel_priority: strict
+```
+
+Never use `pip install --user`; packages in `~/.local` leak into every environment and add to the home file count.
 
 ```bash
 module load miniconda
 
 # Create
-conda create -n myenv -c conda-forge python=3.11 <packages>
+conda create -n myenv -c conda-forge python=3.13 <packages>
 
 # From file
 conda env create -f environment.yml
 
-# Export
-conda env export > environment.yml
+# Lock exact versions for this platform (commit the file)
+conda list --explicit --md5 > conda-linux-64.lock
+conda create -n myenv --file conda-linux-64.lock   # rebuild an exact copy
 
 # Add package
 conda install -c conda-forge <pkg>
 
-# Pip fallback (only if not in conda-forge)
-pip install <pkg>
+# Pip fallback (only if not in conda-forge): list it under pip: in environment.yml, pinned with ==
 ```
 
-Store environments in your project directory or home — **never in scratch** (on Bouchet they will be purged after 30 days). Environments are not portable between clusters: rebuild on Bouchet, or migrate with `conda-pack`.
+Store environments in project storage — **never in scratch** (on Bouchet they will be purged after 30 days), and not in home, whose 500K file limit a few environments can exhaust. Environments are not portable between clusters: rebuild on Bouchet, or migrate with `conda-pack`.
 
 ---
 

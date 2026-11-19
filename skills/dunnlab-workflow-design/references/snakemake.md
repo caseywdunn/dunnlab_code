@@ -3,8 +3,8 @@
 Read this when implementing or refactoring a Snakemake workflow, including during
 exploration. These are lab readability conventions; preserve working equivalents
 unless a change improves the actual workflow. Small workflows can remain in one
-Snakefile. Use per-rule `conda:` environments where dependencies need isolation,
-and declare actual consumed artifacts and helper scripts as dependencies.
+Snakefile. Declare actual consumed artifacts and helper scripts as dependencies.
+Software environments follow [Use one environment unless it cannot resolve](#use-one-environment-unless-it-cannot-resolve).
 
 Generic completion and reuse requirements live in
 [execution provenance](provenance.md). Yale submission, storage, and executor
@@ -13,6 +13,28 @@ settings belong to `dunnlab-hpc`.
 The analysis README should show how to launch the workflow and a generated
 `--rulegraph` view of that same scope. Read [rule graph generation](rulegraphs.md)
 when adding or changing entry points, configuration, targets, or README diagrams.
+
+## Use one environment unless it cannot resolve
+
+Run rules in the project environment, which also pins the Snakemake version.
+Every environment is tens of thousands of files, and cluster file quotas are
+small, so do not give each rule its own environment by default.
+
+Give a rule a separate environment only when its tool cannot be resolved together
+with the project environment, for example a conflicting Python or library
+version. Record the reason in a comment on that rule's environment directive.
+For such a rule:
+
+- Prefer a `container:` image, for example the BioContainers image for a
+  bioconda tool (`docker://quay.io/biocontainers/<tool>:<tag>`), pinned by tag.
+  On clusters Snakemake runs it with Apptainer, and each image is a single file.
+- Otherwise use a per-rule `conda:` file in `envs/`, pinned to the versions that
+  resolved.
+
+When a workflow uses either directive, launch it with
+`--software-deployment-method conda apptainer` (or just the method in use), and
+keep built environments and images in the shared lab locations that `dunnlab-hpc`
+defines, not in each project's `.snakemake/`.
 
 ## Use thin entry points and stage-specific rules
 

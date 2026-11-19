@@ -21,7 +21,7 @@ Inspect existing source, documentation, environment specifications, git state, a
 ## Repository and execution environment
 
 - Initialize git when creating a repository and it is not already initialized. Preserve existing git configuration and work.
-- For a new repository, install the AI-attribution `commit-msg` hook from `dunnlab-coding-defaults` (`.githooks/` with `core.hooksPath`) and record the one-time `git config core.hooksPath .githooks` step in `CONTRIBUTING.md`. Add it to an existing repository only when requested.
+- For a new repository, set up the pre-commit hooks from `dunnlab-coding-defaults` (ruff, nbstripout, and the AI-attribution `commit-msg` hook, keeping only those that apply) and record the one-time `pre-commit install` step in `CONTRIBUTING.md`. Add them to an existing repository only when requested.
 - Create or update `.gitignore` for the language and actual layout. Default ignores include `.DS_Store`, Python caches, notebook checkpoints, bulk data/results, and logs; preserve tracked fixtures and provenance records. Add `target/` for Rust and `.Rhistory`, `.RData`, `.Rproj.user/` for R where relevant.
 - Preserve the active harness's permissions and sandbox policy. Configure permissions only when the user requests it. For requested Claude Code permission setup, read [references/settings-permissions.md](references/settings-permissions.md); do not translate or apply those settings to another harness automatically.
 
@@ -41,7 +41,7 @@ Use an idiomatic source layout (`scripts/` for analysis scripts, a package layou
 
 Use the project's existing dependency mechanism when present. A specification's existence is not evidence that it builds; inspect it and verify the setup relevant to the task.
 
-- **Python**: prefer conda or mamba and `environment.yml` with the project name, Python version, and initial dependencies. Use separate files in `env/` only when distinct tool requirements warrant them. If environment creation is within scope, create it with `conda env create -f environment.yml` or the mamba equivalent. Diagnose dependency conflicts and adjust the specification when needed; report an unresolved setup failure instead of marking it complete.
+- **Python**: prefer conda or mamba and `environment.yml` with the project name, Python version, and initial dependencies, including `pre-commit`, plus `pyproject.toml` for ruff, pytest, and package metadata, adding pyright settings when the code will be maintained. After creating the environment, commit its lockfile as described in `dunnlab-coding-defaults`. Add a separate environment only for tools that cannot be resolved together with the project environment. If environment creation is within scope, create it with `conda env create -f environment.yml` or the mamba equivalent. Diagnose dependency conflicts and adjust the specification when needed; report an unresolved setup failure instead of marking it complete.
 - **R**: use `renv`. For a new environment, initialize with `renv::init()`, install needed packages, and snapshot. Configure Bioconductor when needed, and document required system libraries.
 - **Rust**: use `Cargo.toml` and cargo; initialize a crate only when the project needs one and it does not already exist.
 

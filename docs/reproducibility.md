@@ -47,7 +47,7 @@ Preserve the exact code that produced each result, and make it do all of the wor
 
 Preserve what the code needs in order to run. The runtime is the easiest of the three to forget, because it is invisible until it changes.
 
-- **Specify the environment** in a file, such as a conda `environment.yml`, listing the tools and their versions. For long-term preservation, a container image captures the whole environment.
+- **Specify the environment** in a file, such as a conda `environment.yml`, listing the tools and their versions, and commit a lockfile recording the exact versions that were installed. For long-term preservation, a container image captures the whole environment.
 - **Record what actually ran:** tool versions as reported by the tools themselves, and the commit and environment behind each run. See [Preserve provenance across machines](working-across-computers.md#preserve-provenance-across-machines).
 - **Count external services as runtime.** An analysis that queries an online database or calls a hosted model depends on that service still existing and behaving the same way. Record the release or version used, and where possible save the responses so the analysis does not have to query again.
 - **Keep models off the data path** when ordinary code can do the same job. A hosted model is the most fragile runtime dependency of all: it can change or disappear without notice.

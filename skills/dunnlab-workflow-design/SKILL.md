@@ -58,7 +58,12 @@ the data from inputs to reported outputs without an agent interpreting it.
 ## Choose orchestration and execution scope
 
 Use Snakemake for multiple independent tools, fan-out/fan-in, or a substantial
-dependency graph. A simple linear workflow can use bash or Python; fail on failed
+dependency graph. When an [nf-core](https://nf-co.re/pipelines) pipeline already
+performs a standard step, such as read processing or quantification, run it
+unmodified as one upstream step, pinned to a release and run with its Apptainer
+profile, and consume its outputs; do not port it to Snakemake. Install Nextflow
+in the project environment and keep its images in the shared lab image directory
+that `dunnlab-hpc` defines. A simple linear workflow can use bash or Python; fail on failed
 commands and make dependencies and completion checks explicit. Do not introduce
 an engine solely to satisfy a directory convention.
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Git commit-msg hook: require AI attribution on commits made by a coding agent.
 #
-# Install once per clone:
-#   cp commit-msg .githooks/commit-msg && chmod +x .githooks/commit-msg
-#   git config core.hooksPath .githooks
+# Copy to .githooks/commit-msg, make it executable, and run it through
+# pre-commit as the local `ai-attribution` hook in templates/pre-commit-config.yaml.
+# Install once per clone with `pre-commit install`.
 #
 # Commits made by people are left alone. When a commit is made from inside a
 # coding agent, the message must carry a trailer naming the model and its

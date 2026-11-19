@@ -14,17 +14,19 @@ Apply these coding preferences within the requested task and established project
 ## Preferred languages and tools
 
 Languages for data analysis and scripting:
-- **Python** for data analysis and scripting (prefer Python 3.10+)
+- **Python** for data analysis and scripting. New projects require Python 3.12 or later and default to 3.13. For an existing project on an older version, propose the upgrade rather than making it as a side effect.
 - Fall back to **R** when analyses require specific R libraries such as Seurat (use tidyverse conventions)
 - Prefer **conda** or **mamba** when choosing Python environment management; preserve an established project mechanism.
 - Use **Jupyter notebooks** for exploratory work. A retained notebook is acceptable when it runs from a clean kernel with explicit inputs and settings. Extract scripts or shared functions when reuse or execution needs warrant it; do not rewrite solely because work began in a notebook.
+- Strip notebook outputs before committing with [`nbstripout`](https://github.com/kynan/nbstripout), run by the project's pre-commit configuration (see [Git hooks](#git-hooks)). Save results that need to be kept as files written by the notebook or workflow, not as notebook outputs.
 
 Languages for performant critical code:
 - Use **Rust** for performance-critical code.
 
 ### Python best practices
-- Follow PEP 8 style guidelines, using [`ruff`](https://docs.astral.sh/ruff/) for both formatting (`ruff format`) and linting (`ruff check`). Ruff replaces the older `black` + `flake8` + `isort` combination; configure it in `pyproject.toml`.
-- Use type hints for maintained functions and interfaces; use `mypy` when static type checking helps protect them. Ruff does not type check.
+- Follow PEP 8 style guidelines, using [`ruff`](https://docs.astral.sh/ruff/) for both formatting (`ruff format`) and linting (`ruff check`). Ruff replaces the older `black` + `flake8` + `isort` combination.
+- Keep Python configuration in one `pyproject.toml`: project metadata, ruff, pytest, and pyright settings. Do not add `setup.py`, `setup.cfg`, or tool-specific config files such as `pytest.ini`.
+- Use type hints for maintained functions and interfaces; use [`pyright`](https://microsoft.github.io/pyright/) when static type checking helps protect them. Use one type checker, so the editor's language server and CI agree; do not add `mypy`. Ruff does not type check.
 - Prefer `pydantic` when structured data or settings need schema validation. Do not add it or a type-checking setup solely for a small exploratory script or notebook.
 - Prefer the following libraries for common tasks:
   - Data manipulation: `pandas`
@@ -34,8 +36,21 @@ Languages for performant critical code:
   - Visualization: `matplotlib`, `seaborn`, `plotly`
 - Use `dunnlab-bioinformatics` for biological tool and library preferences.
 
+### Retired tools and practices
+
+Do not introduce these. When touching a project that still uses them, propose the replacement rather than converting it unasked.
+
+- `black`, `flake8`, `isort`, `pylint`: replaced by `ruff`. Remove their leftover configuration (`.flake8`, `[tool.black]`, `[tool.isort]`, `.pylintrc`, pre-commit entries) when migrating.
+- `mypy`: replaced by `pyright`.
+- `cython` and `numba`: write the performance-critical part in Rust, exposed to Python with PyO3/maturin when needed.
+- Python older than 3.12 for new projects.
+- `setup.py` and hand-maintained `requirements.txt`: use `pyproject.toml` and the environment's lockfile. A `requirements.txt` generated from a lockfile for a tool that needs one is fine.
+- The Anaconda `defaults` channel and the `anaconda` metapackage: use conda-forge and bioconda only, with `channel_priority: strict`.
+- `pip install --user`: user-site packages leak into every environment. Install into the project environment instead.
+- Notebook outputs committed to git; `nbstripout` strips them, and kept results are saved as files.
+
 ### R best practices
-- Follow tidyverse style guidelines, using `styler` for formatting and `lintr` for linting.
+- Follow tidyverse style guidelines, using [Air](https://posit-dev.github.io/air/) for formatting (`air format`) and `lintr` for linting. Air replaces `styler`.
 - Use `roxygen2` for documentation
 - Use `testthat` for testing and `usethis` for package development.
 - Use `renv` for environment management.
@@ -56,11 +71,17 @@ Languages for performant critical code:
 Keep dependencies and runtime requirements reconstructable using the project's established mechanism. When choosing one, use the language preferences below. A standard-library-only analysis can record the actual runtime version and reconstruction command without a separate environment file; follow `dunnlab-workflow-design` for execution records.
 
 - Prefer `conda` or `mamba` with an `environment.yml` when choosing Python dependency management.
-  - For complex workflows with multiple stages, consider using separate environment files in an `env/` folder at the project root (e.g., `env/environment_data.yml`, `env/environment_analysis.yml`).
-  - This keeps environments organized, allows for more efficient dependency management, and prevents problems resolving complex dependencies.
+  - Use one environment per project. Add a separate environment only for tools whose dependencies cannot be resolved together with it; each environment costs tens of thousands of files against cluster quotas. Snakemake rules follow the environment convention in `dunnlab-workflow-design`.
   - Document environment setup before usage in the canonical setup guide; workflow documentation follows `dunnlab-workflow-design`.
 - Use `renv` for R projects to manage package dependencies and ensure reproducibility.
 - For Rust projects, manage dependencies with `Cargo.toml` and use `cargo` for building and testing.
+
+Commit a lockfile that records the exact resolved versions, alongside the specification it was resolved from, and update it whenever the specification changes:
+
+- conda: `environment.yml` plus an explicit lock for each platform the project runs on, such as `conda list --explicit --md5 > conda-linux-64.lock` on the cluster. Rebuild an exact copy with `conda create -n <env> --file conda-linux-64.lock`. The explicit lock does not record pip-installed packages, so list any in the `pip:` section of `environment.yml` pinned with `==`.
+- pixi or uv, where a project uses them: `pixi.lock` or `uv.lock`.
+- R: `renv.lock`.
+- Rust: `Cargo.lock` for binaries and applications.
 
 ## File naming conventions
 
@@ -88,8 +109,9 @@ Avoid needless data copying or transformations.
 
 Parallelize where appropriate.
 
-- For Python, use `numpy` and `pandas` vectorized operations instead of loops where possible. Use `numba` or `cython` for performance-critical code.
-- For R, use `data.table` for large data frames and vectorized operations. Use `Rcpp` for performance-critical code.
+- For Python, use `numpy` and `pandas` vectorized operations instead of loops where possible.
+- For R, use `data.table` for large data frames and vectorized operations.
+- When vectorized code is still too slow, write the performance-critical part in Rust rather than `numba`, `cython`, or `Rcpp`.
 - For Rust, prefer idiomatic Rust patterns and avoid unnecessary allocations.
 
 Avoid premature optimization, but keep performance in mind as you write code. Do not write inefficient code for the sake of "getting something working" — aim for clean, efficient code from the start. Do not make big sacrifices in code quality or readability for small performance gains.
@@ -192,20 +214,25 @@ Use the exact model you are running as. If you cannot determine its version, wri
 - End every commit message you write with `Co-Authored-By: <model name and version> <noreply address>`, naming the exact model you are running as.
 ```
 
-For enforcement, install the `commit-msg` hook in [templates/commit-msg](templates/commit-msg) into new repositories, and into existing ones when requested. It leaves commits made by people alone. When a commit comes from inside Claude Code or Codex, detected from the environment variables they set, it rejects a message without a versioned model trailer and adds an `AI-Harness:` trailer naming the agent software and its version. Install it once per clone, and record the step in the contributor setup in `CONTRIBUTING.md` (it concerns developers, not users of the project):
+For enforcement, the [`commit-msg` hook](templates/commit-msg) runs through the project's pre-commit configuration (see [Git hooks](#git-hooks)). It leaves commits made by people alone. When a commit comes from inside Claude Code or Codex, detected from the environment variables they set, it rejects a message without a versioned model trailer and adds an `AI-Harness:` trailer naming the agent software and its version. The hook can confirm that a model is named, not that the name is correct.
+
+### Git hooks
+
+Use the [pre-commit](https://pre-commit.com/) framework as the standard way to run hooks. One `.pre-commit-config.yaml`, started from [templates/pre-commit-config.yaml](templates/pre-commit-config.yaml), runs ruff on Python, `nbstripout` on notebooks, and the AI-attribution `commit-msg` hook. Remove the entries for languages or notebooks the project does not have, and add hooks for other languages only when the project needs them. Set it up in new repositories, and in existing ones when requested:
 
 ```bash
 mkdir -p .githooks && cp <skill>/templates/commit-msg .githooks/ && chmod +x .githooks/commit-msg
-git config core.hooksPath .githooks
+cp <skill>/templates/pre-commit-config.yaml .pre-commit-config.yaml
+pre-commit install          # once per clone; installs the pre-commit and commit-msg hooks
 ```
 
-If the project uses the `pre-commit` framework, which refuses to install when `core.hooksPath` is set, register the script as a local hook at the `commit-msg` stage instead. The hook can confirm that a model is named, not that the name is correct.
+Include `pre-commit` in the project's conda environment; for an R or Rust project without one, install it once per user with `uv tool install pre-commit`. Record `pre-commit install` in the contributor setup in `CONTRIBUTING.md` (it concerns developers, not users of the project). pre-commit refuses to install while `core.hooksPath` is set, so a repository that used the older `.githooks` setup first runs `git config --unset core.hooksPath`.
 
 ### Running formatting and linting before commits
 
 - Run relevant formatting and lint checks for changed code before committing. Preserve unrelated changes; do not apply repository-wide formatting fixes merely to make a small edit.
-- For Python, use `ruff format` and `ruff check`; for R, `styler` and `lintr`; for Rust, `cargo fmt` and `cargo clippy`.
-- Use pre-commit hooks or CI checks where the project already supports them, or add them when requested.
+- For Python, use `ruff format` and `ruff check`; for R, `air format` and `lintr`; for Rust, `cargo fmt` and `cargo clippy`.
+- The pre-commit hooks run ruff and nbstripout on the files staged in each commit. When adding hooks to an existing repository, run `pre-commit run --all-files` once and commit the resulting reformatting on its own, so later diffs show only real changes. Add CI checks when requested.
 
 ### Running tests before commits
 

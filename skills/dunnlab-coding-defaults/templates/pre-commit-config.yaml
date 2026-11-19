@@ -1,0 +1,31 @@
+# Dunn Lab pre-commit configuration. Copy to .pre-commit-config.yaml at the
+# repository root, keep the hooks that apply, and install once per clone:
+#   pre-commit install
+# Update pinned versions with `pre-commit autoupdate`.
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
+
+repos:
+  # Python formatting and linting (remove if the project has no Python)
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.1
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  # Strip notebook outputs (remove if the project has no notebooks)
+  - repo: https://github.com/kynan/nbstripout
+    rev: 0.9.1
+    hooks:
+      - id: nbstripout
+
+  # Require a versioned model trailer on commits made by a coding agent.
+  # Copy templates/commit-msg to .githooks/commit-msg and make it executable.
+  - repo: local
+    hooks:
+      - id: ai-attribution
+        name: AI attribution trailer
+        entry: .githooks/commit-msg
+        language: script
+        stages: [commit-msg]
