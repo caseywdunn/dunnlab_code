@@ -5,41 +5,72 @@ nav_order: 8
 
 # Managing Security
 
-A local coding agent can read your files, run commands, and reach the network. This chapter is about understanding the risks and benefits of allowing that access, deciding what may happen without asking, what requires approval, and what may never happen. It also covers the critical difference between a rule the harness follows and a boundary the operating system enforces.
+A coding agent running on your computer can read your files, run commands, and reach the Internet. This chapter is about the risks and benefits of allowing that, and about deciding what the agent may do without asking, what needs your approval, and what it may never do.
+
+Above all, it explains the difference between two kinds of protection. One is a rule that the **harness** agrees to follow. The harness is the program, such as Claude Code or Codex, that runs the model and carries out its actions; see [Agent Concepts](claude-intro.md). The other is a boundary enforced by the **operating system**, the software that runs the computer itself, such as macOS, Windows, or Linux.
 
 ## Why security matters
 
-Claude Code and Codex can both run directly on your machine with access to your shell, filesystem, and network. This is what makes them powerful: they can read code, run commands, edit files, and install packages. That same access creates real risks, overlapping substantially with ordinary cybersecurity risks. Think about granting an agent access to your computer much as you would think about granting a person access to it. Either way, through malice or mistakes, harm is possible.
+Claude Code and Codex can both run directly on your computer, with access to your files, your network connection, and your *shell* (the command line, where typed commands run programs). This is what makes them powerful: they can read code, run commands, edit files, and install packages. That same access creates real risks, overlapping substantially with ordinary cybersecurity risks. Think about granting an agent access to your computer much as you would think about granting a person access to it. Either way, through malice or mistakes, harm is possible.
 
-Information security conventionally sorts those harms into three, known as the **CIA triad** — no relation to the intelligence agency, just an unfortunate coincidence of initials. [NIST SP 800-12](https://csrc.nist.gov/pubs/sp/800/12/r1/final) is the standard reference. All three apply here:
+Information security conventionally sorts those harms into three, known as the **CIA triad**:
 
 - **Confidentiality** — information reaching someone who should not have it. An agent may be able to read anything your user account can read: API keys, credentials, SSH configs, environment variables, unpublished results, and on a shared system, other people's work. Anything sent to the model API has left your machine.
 - **Integrity** — information being changed when it should not be. An agent may overwrite the wrong file, modify data in place, introduce a subtle error into an analysis, or commit something that breaks a pipeline other people depend on. The dangerous case is not the change you notice; it is the one you do not.
 - **Availability** — losing access to something you need. Deleted work, an exhausted storage quota, a cluster account suspended for a policy violation, a week of compute burned by a runaway job. On shared infrastructure this lands on your colleagues as much as on you.
 
-**Prompt injection** cuts across all three and is worth understanding separately, because it is a *mechanism* rather than an outcome. Instructions hidden in a file, a web page, a dependency, or a tool's output can redirect what an agent does—a cloned repository whose README tells it to send credentials somewhere, for instance. Anything an agent reads is potentially an instruction and not merely data, which is why untrusted code and fetched web content deserve particular care.
-
 Two kinds of control stand between an agent and those harms, and the rest of this chapter depends on keeping them apart.
 
 ## Permissions and sandboxes
 
-> **Permissions and approvals decide whether the harness lets the agent attempt an action. A sandbox determines what a running process can actually reach.**
+> **Permissions and approvals decide whether the harness lets the agent attempt an action. A sandbox determines what a running program can actually reach.**
 
-A permission is policy. The harness checks a proposed action against your rules, or asks you, or asks a classifier, and then either runs it or does not. A sandbox is a capability boundary. The operating system kernel refuses a process's attempt to open a file or a network connection, whatever the process is and whoever started it. A model or classifier deciding not to do something is useful, but it is not the same as the kernel making it impossible.
+<figure class="layers-figure">
+<svg viewBox="0 0 640 330" width="100%" style="max-width:640px" role="img" aria-labelledby="layers-title layers-desc" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<title id="layers-title">Three nested layers of protection around a coding agent</title>
+<desc id="layers-desc">The outermost layer is a separate computer, virtual machine, container, or user account, which contains the whole agent and all its tools. Inside it is the operating-system sandbox, which the computer enforces on the commands the agent runs. Innermost are the agent's permissions and approvals, which are decisions about whether to try an action. Outer layers are stronger boundaries.</desc>
+<rect x="4" y="4" width="560" height="322" rx="16" fill="#eef2f8" stroke="#5b6b8c" stroke-width="2"/>
+<text x="24" y="34" font-size="16" font-weight="700" fill="#2b3550">Outer boundary</text>
+<text x="24" y="54" font-size="13" fill="#2b3550">Separate computer, virtual machine, container, or user account.</text>
+<text x="24" y="72" font-size="13" fill="#2b3550">Contains the whole agent, including every tool it uses.</text>
+<rect x="44" y="92" width="480" height="210" rx="12" fill="#e3f1e6" stroke="#3d7d4f" stroke-width="2"/>
+<text x="64" y="122" font-size="16" font-weight="700" fill="#1f4d2c">Operating-system sandbox</text>
+<text x="64" y="142" font-size="13" fill="#1f4d2c">Enforced by the computer itself. Limits which files and</text>
+<text x="64" y="160" font-size="13" fill="#1f4d2c">websites the agent's commands can reach, whatever they try.</text>
+<rect x="84" y="180" width="400" height="98" rx="10" fill="#fbf0dc" stroke="#a8742a" stroke-width="2"/>
+<text x="104" y="210" font-size="16" font-weight="700" fill="#5e3d0e">Permissions and approvals</text>
+<text x="104" y="230" font-size="13" fill="#5e3d0e">A decision about whether to try an action, made by</text>
+<text x="104" y="248" font-size="13" fill="#5e3d0e">your rules, by you, or by a reviewing model.</text>
+<text x="104" y="266" font-size="13" fill="#5e3d0e">Useful, but it can be fooled.</text>
+<line x1="604" y1="300" x2="604" y2="40" stroke="#5b6b8c" stroke-width="2"/>
+<path d="M604 30 L597 44 L611 44 Z" fill="#5b6b8c"/>
+<text x="622" y="170" font-size="13" fill="#2b3550" text-anchor="middle" transform="rotate(-90 622 170)">Stronger boundary</text>
+</svg>
+<figcaption>The layers of protection nest. An outer layer still holds when an inner one fails.</figcaption>
+</figure>
 
-The two harnesses divide these layers differently. In **Claude Code**:
+**Permissions** are guidance about how you would like the agent to act. Think of them as a pinkie promise. You tell the agent what it may do freely, what it should check with you first, and what it should never do, and you expect it to keep to that. The harness, such as Claude Code or Codex, holds it to the promise: before each action, it checks the action against your settings, asks you, or asks a second model to review it, and then either carries it out or does not.
+
+A promise covers only the actions it names. A rule against reading a file stops the agent's file-reading tool, but the harness cannot always tell what a program the agent writes and runs will do once it starts, so that program may read the file anyway. Permissions can also be mistaken. They can also be fooled by a **prompt injection**: instructions hidden in something the agent reads, such as a file or web page, that redirect what it does. [Prompt injection](#prompt-injection) explains this in more detail.
+
+A **sandbox** is a wall built by the operating system. Every command the agent runs starts a program on your computer, and the core of the operating system (its *kernel*) decides whether that program may open a particular file or connect to a particular website. A sandbox tells the kernel to refuse anything outside the agreed limits, whichever program asks and however it was started. A model deciding not to do something is useful, but it is not the same as the computer making it impossible.
+
+An **outer boundary**, such as a separate computer or user account, goes further. It contains the whole harness, including tools that the sandbox leaves out.
+
+The two harnesses divide the first two layers differently. In **Claude Code**:
 
 ```text
-permission mode + allow/ask/deny rules  = policy for Read, Edit, Bash, WebFetch, MCP, ...
-Bash sandbox                            = OS boundary around Bash commands and their children
+permission mode + allow/ask/deny rules  = rules for Read, Edit, Bash, WebFetch, MCP, ...
+Bash sandbox                            = operating-system wall around shell commands
+                                          and the programs they start
 other Claude tools                      = not inside the Bash sandbox
 ```
 
 In **Codex**:
 
 ```text
-permission profile (or sandbox mode)  = OS boundary around every local command
-approval policy                       = whether Codex may ask to exceed that boundary
+permission profile (or sandbox mode)  = operating-system wall around every command
+approval policy                       = whether Codex may ask to go beyond that wall
 tool-specific configuration           = MCP, web search, connectors, browser, ...
 ```
 
@@ -48,7 +79,7 @@ The practical difference is that Codex's sandbox is part of its normal execution
 | Control | Claude Code | Codex |
 |---|---|---|
 | Permission/approval policy | Permission modes plus `allow` / `ask` / `deny` rules | Approval policy, optionally with automatic review |
-| OS sandbox | Separate Bash sandbox, off by default | Core local execution sandbox, set by permission profile or sandbox mode |
+| Operating-system sandbox | Separate Bash sandbox, off by default | Core local execution sandbox, set by permission profile or sandbox mode |
 | macOS implementation | Seatbelt | Seatbelt |
 | Linux implementation | bubblewrap (plus optional seccomp) | bubblewrap plus seccomp |
 | Normal filesystem posture | File tools governed by permission rules; Bash separately sandboxed when enabled | Commands confined to the workspace by the sandbox |
@@ -56,25 +87,7 @@ The practical difference is that Codex's sandbox is part of its normal execution
 | MCP and remote tools | Outside the Bash sandbox; separately permissioned | Outside the command sandbox's network policy; separately configured and approved |
 | Full escape | Unsandboxed commands; only an outer boundary contains them | `:danger-full-access` or `--dangerously-bypass-approvals-and-sandbox` |
 
-Both sandboxes enclose *local commands*. Neither encloses every tool the harness can use. See [MCP servers, web tools, and credentials](#mcp-servers-web-tools-and-credentials).
-
-These layers nest, and the outer ones are the stronger boundaries:
-
-```text
-┌─────────────────────────────────────────────┐
-│ VM / container / separate Unix account      │
-│                                             │
-│   ┌─────────────────────────────────────┐   │
-│   │ OS sandbox / capability profile     │   │
-│   │                                     │   │
-│   │   ┌─────────────────────────────┐   │   │
-│   │   │ agent permission / review   │   │   │
-│   │   └─────────────────────────────┘   │   │
-│   └─────────────────────────────────────┘   │
-└─────────────────────────────────────────────┘
-```
-
-The innermost layer can be talked out of a decision by a prompt injection or a misread request. The sandbox cannot be talked out of anything, but it covers only the processes it wraps. An outer boundary contains the whole harness, including the tools that the sandbox leaves out.
+Both sandboxes enclose commands run on your computer. Neither encloses every tool the harness can use. See [MCP servers, web tools, and credentials](#mcp-servers-web-tools-and-credentials).
 
 ## Harness-level control
 
@@ -361,7 +374,7 @@ extends = ":workspace"
 "**/*.env" = "deny"
 ```
 
-This is a workspace-scoped OS boundary with one more hole closed: commands cannot read `.env` files anywhere in the workspace. OpenAI documents glob deny rules for Linux, WSL, and Windows, so check the [permissions documentation](https://learn.chatgpt.com/docs/permissions) before relying on one on macOS.
+This is a workspace-scoped operating-system boundary with one more hole closed: commands cannot read `.env` files anywhere in the workspace. OpenAI documents glob deny rules for Linux, WSL, and Windows, so check the [permissions documentation](https://learn.chatgpt.com/docs/permissions) before relying on one on macOS.
 
 Older configurations express the same boundary with `sandbox_mode = "workspace-write"` (and the `--sandbox` flag), with network access under `[sandbox_workspace_write]`. The two models do not compose. Use either `default_permissions` with `[permissions]` profiles, or `sandbox_mode`, but not both. If `sandbox_mode` appears in any loaded config file, or `--sandbox` is passed, Codex uses the older model and ignores your profile. Profiles are the more expressive replacement. The older settings are not formally deprecated, but because both this area and its syntax are evolving, check the current documentation before writing either one into shared configuration.
 
@@ -561,6 +574,12 @@ For long unsupervised coding sessions I use either a dedicated virtual machine i
 The practical requirements are the same either way. Keep nothing on it you cannot lose, give it credentials scoped to the one project rather than your usual keys, and push work to git rather than trusting the machine to hold it.
 
 [Working Across Computers](working-across-computers.md) explains how to operate a dedicated machine over SSH, keep the agent alive with tmux, or leave the agent local while sending heavy computation elsewhere.
+
+## Prompt injection
+
+A **prompt injection** is an instruction hidden in something the agent reads. The agent cannot reliably tell text it is meant to act on from text it is only meant to read, so a file, a web page, a downloaded package, or the output of a tool can redirect what it does. A cloned repository whose README tells the agent to send your credentials somewhere is the classic example. Anything an agent reads is potentially an instruction and not merely data, which is why untrusted code and web content deserve particular care.
+
+Prompt injection is a *mechanism* rather than a harm in itself. It can lead to any of the three harms above: leaking information, changing it, or destroying it. It is also the clearest reason to prefer boundaries over rules. An injected instruction works by changing the agent's decisions, so it can get past any protection that depends on a decision, including a reviewing model, although Claude Code's [auto mode](#auto-mode) is designed to resist it. It cannot talk the operating system out of a sandbox, or reach anything outside a separate computer.
 
 ## Choosing a boundary
 
