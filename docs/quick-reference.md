@@ -68,6 +68,7 @@ Claude Code and Codex expose the same two ideas—what can technically run and w
 |---|---|---|
 | Inspect and plan | Plan mode | `read-only` sandbox |
 | Normal local work | Accept edits or Auto | `workspace-write` sandbox with `on-request` approvals |
+| No prompts, boundary kept | Sandbox with `allowUnsandboxedCommands: false` | `:workspace` profile with `never` approvals |
 | Change interactively | `Shift+Tab` or `/permissions` | `/permissions` |
 | Unrestricted inside trusted isolation | `bypassPermissions` | `danger-full-access` with approvals bypassed |
 

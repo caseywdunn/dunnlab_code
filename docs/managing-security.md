@@ -19,24 +19,77 @@ Information security conventionally sorts those harms into three, known as the *
 
 **Prompt injection** cuts across all three and is worth understanding separately, because it is a *mechanism* rather than an outcome. Instructions hidden in a file, a web page, a dependency, or a tool's output can redirect what an agent does—a cloned repository whose README tells it to send credentials somewhere, for instance. Anything an agent reads is potentially an instruction and not merely data, which is why untrusted code and fetched web content deserve particular care.
 
-The permission system described below is your primary defense. It lets you decide which actions an agent can take automatically, which require approval, and which are blocked entirely. Permission rules constrain what the harness will execute; only a [sandbox](#the-bash-sandbox) or other system boundary constrains what a running command *can reach*.
+Two kinds of control stand between an agent and those harms, and the rest of this chapter depends on keeping them apart.
+
+## Permissions and sandboxes
+
+> **Permissions and approvals decide whether the harness lets the agent attempt an action. A sandbox determines what a running process can actually reach.**
+
+A permission is policy. The harness checks a proposed action against your rules, or asks you, or asks a classifier, and then either runs it or does not. A sandbox is a capability boundary. The operating system kernel refuses a process's attempt to open a file or a network connection, whatever the process is and whoever started it. A model or classifier deciding not to do something is useful, but it is not the same as the kernel making it impossible.
+
+The two harnesses divide these layers differently. In **Claude Code**:
+
+```text
+permission mode + allow/ask/deny rules  = policy for Read, Edit, Bash, WebFetch, MCP, ...
+Bash sandbox                            = OS boundary around Bash commands and their children
+other Claude tools                      = not inside the Bash sandbox
+```
+
+In **Codex**:
+
+```text
+permission profile (or sandbox mode)  = OS boundary around every local command
+approval policy                       = whether Codex may ask to exceed that boundary
+tool-specific configuration           = MCP, web search, connectors, browser, ...
+```
+
+The practical difference is that Codex's sandbox is part of its normal execution model and is on by default, while Claude Code's sandbox is an optional layer that you turn on separately from its permission modes. Claude Code's permission modes and Codex's sandbox modes therefore answer different questions, even though both appear under `/permissions`.
+
+| Control | Claude Code | Codex |
+|---|---|---|
+| Permission/approval policy | Permission modes plus `allow` / `ask` / `deny` rules | Approval policy, optionally with automatic review |
+| OS sandbox | Separate Bash sandbox, off by default | Core local execution sandbox, set by permission profile or sandbox mode |
+| macOS implementation | Seatbelt | Seatbelt |
+| Linux implementation | bubblewrap (plus optional seccomp) | bubblewrap plus seccomp |
+| Normal filesystem posture | File tools governed by permission rules; Bash separately sandboxed when enabled | Commands confined to the workspace by the sandbox |
+| Network for shell commands | Sandbox proxy with domain policy | Off by default; domain policy through the network proxy |
+| MCP and remote tools | Outside the Bash sandbox; separately permissioned | Outside the command sandbox's network policy; separately configured and approved |
+| Full escape | Unsandboxed commands; only an outer boundary contains them | `:danger-full-access` or `--dangerously-bypass-approvals-and-sandbox` |
+
+Both sandboxes enclose *local commands*. Neither encloses every tool the harness can use. See [MCP servers, web tools, and credentials](#mcp-servers-web-tools-and-credentials).
+
+These layers nest, and the outer ones are the stronger boundaries:
+
+```text
+┌─────────────────────────────────────────────┐
+│ VM / container / separate Unix account      │
+│                                             │
+│   ┌─────────────────────────────────────┐   │
+│   │ OS sandbox / capability profile     │   │
+│   │                                     │   │
+│   │   ┌─────────────────────────────┐   │   │
+│   │   │ agent permission / review   │   │   │
+│   │   └─────────────────────────────┘   │   │
+│   └─────────────────────────────────────┘   │
+└─────────────────────────────────────────────┘
+```
+
+The innermost layer can be talked out of a decision by a prompt injection or a misread request. The sandbox cannot be talked out of anything, but it covers only the processes it wraps. An outer boundary contains the whole harness, including the tools that the sandbox leaves out.
 
 ## Harness-level control
 
-Both harnesses expose controls for routine autonomy, approvals, filesystem access, and network access:
+Both harnesses keep their policy in a configuration file and let you inspect it during a session:
 
 | Control | Claude Code | Codex |
 |---|---|---|
 | Persistent configuration | `~/.claude/settings.json` | `~/.codex/config.toml` |
-| Interactive control | Permission modes and allow/ask/deny rules | Sandbox and approval policies |
 | Inspect or change during a session | `/permissions` | `/permissions` |
-| Restricted planning | Plan mode | `read-only` sandbox |
-| Normal autonomous work | Accept edits or Auto | `workspace-write` with `on-request` or automatic review |
-| Remove harness restrictions | `bypassPermissions` | `danger-full-access` with approvals bypassed |
+| Restricted planning | Plan mode | `:read-only` profile (`read-only` sandbox) |
+| Fewer prompts, same boundary | Auto mode, or sandbox auto-allow | Automatic review (`approvals_reviewer = "auto_review"`) |
 
-The [Coding Agents permission comparison](other-agents.md#permissions) gives the concise Codex flag and profile reference. The detailed configuration below uses Claude Code because this repository ships a Claude Code `settings.json` example; the security principles and system-level controls apply equally to both.
+The [Coding Agents permission comparison](other-agents.md#permissions) gives the concise Codex flag reference. The detailed rule syntax below is Claude Code's, because this repository ships a Claude Code `settings.json` example. The Codex equivalents are in [The Codex sandbox](#the-codex-sandbox).
 
-They share one limit worth holding onto: they govern the agent. A command that does run is not constrained by them, and neither is a process that command spawns. That is what [System-level control](#system-level-control) is for.
+Harness-level controls govern the agent's *decisions*. In Claude Code, a command that the rules let through is not constrained by them, and neither is any process it spawns, unless the [Bash sandbox](#the-bash-sandbox) is on. In Codex, a command that is approved still runs inside the sandbox unless the approval was specifically to leave it. Either way, what a running process can reach is the job of [System-level control](#system-level-control).
 
 ### Permission modes
 
@@ -218,7 +271,7 @@ File rules use gitignore-style glob patterns:
 A rule like `Read(**/.ssh/**)` in `~/.claude/settings.json` does **not** protect `~/.ssh` — it only matches a `.ssh` directory beneath wherever you launched Claude. For a rule in user settings that should apply everywhere, use the `~/` or `//` form.
 
 {: .warning }
-Read and Edit rules apply to Claude's own file tools and to file commands it recognizes in Bash, such as `cat` and `sed`. They do **not** apply to a script that opens the file itself — a Python program Claude runs can read anything your account can read. For enforcement that covers every process, use the [Bash sandbox](#the-bash-sandbox).
+Read and Edit rules apply to Claude's own file tools and to file commands it recognizes in Bash, such as `cat` and `sed`. As permission rules, they do **not** apply to a script that opens the file itself: without the sandbox, a Python program Claude runs can read anything your account can read. When the [Bash sandbox](#the-bash-sandbox) is on, Claude Code also merges Read and Edit deny rules into the sandbox's configuration, so the kernel blocks that program too. See [Filesystem access compared](#filesystem-access-compared).
 
 #### Other tools
 
@@ -233,9 +286,9 @@ Read and Edit rules apply to Claude's own file tools and to file commands it rec
 
 ## System-level control
 
-Everything above depends on Claude behaving as designed. This section does not: the operating system enforces these boundaries, so they hold whether Claude is following your rules, misreading your intent, or acting on instructions injected into a file it read.
+Everything above depends on the agent and its harness behaving as designed. This section does not: the operating system enforces these boundaries, so they hold whether the agent is following your rules, misreading your intent, or acting on instructions injected into a file it read.
 
-That is the distinction to keep. Permission rules decide what Claude *chooses* to do. Isolation decides what a running command *can reach*. For unattended work you want both, and the more autonomy you grant at the Claude level, the more the system level has to carry.
+That is the distinction to keep. Permission rules decide what the agent *chooses* to do. Isolation decides what a running command *can reach*. For unattended work you want both, and the more autonomy you grant at the harness level, the more the system level has to carry.
 
 In the terms of [Working Across Computers](working-across-computers.md#user-agent-and-compute-planes), these are boundaries for the **agent plane**: the machine or account where the harness runs. A boundary enforced there holds no matter what the harness or model does.
 
@@ -248,7 +301,8 @@ The options below run from lightest to heaviest. Anthropic's [sandbox environmen
 
 | Approach | What it isolates | Effort |
 |----------|------------------|--------|
-| Bash sandbox | Bash commands and their children | Minimal on macOS, low on Linux |
+| Claude Code Bash sandbox | Bash commands and their children | Minimal on macOS, low on Linux |
+| Codex sandbox | Every local command Codex runs | On by default where the platform supports it |
 | Separate user account | Your own files from the agent's | Low |
 | Virtual machine | A full operating system | Medium to high |
 | Dedicated machine | Everything, physically | Low once you have the hardware |
@@ -257,7 +311,7 @@ The options below run from lightest to heaviest. Anthropic's [sandbox environmen
 
 Claude Code has a built-in sandbox that confines Bash commands and everything they spawn. The operating system enforces the boundary, so it covers the gap that Read and Edit deny rules cannot: a Python script Claude runs is inside the sandbox too.
 
-By default, sandboxed commands can write only to your working directory and the session temp directory, and the first connection to a new network domain asks for approval.
+By default, sandboxed commands can write only to your working directory, any directories you have added, and the session temp directory. They can still *read* almost anything your account can, credential files included, unless you deny those paths. The first connection to a new network domain asks for approval.
 
 Turn it on with `/sandbox`, which opens a panel with three tabs:
 
@@ -283,7 +337,204 @@ If you work on a shared cluster, see [Agents on shared clusters](working-across-
 A good pairing for local work: Manual mode plus sandbox auto-allow. You get few prompts, and what you get in exchange is a real kernel-enforced boundary rather than a model's judgment.
 
 {: .warning }
-**The Bash sandbox constrains Bash and nothing else.** Claude Code's own file tools, any MCP servers you have configured, and any hooks all run as separate processes on your host, outside the boundary. This is enough to make everyday work safer; it is *not* enough for an unattended session. To put every tool, hook, and MCP server behind one boundary without Docker, run the whole Claude Code process through the [sandbox runtime](https://github.com/anthropic-experimental/sandbox-runtime) — currently a research preview whose configuration format may still change.
+**The Bash sandbox constrains Bash and nothing else.** Claude Code's own Read, Edit, Write, WebFetch, and WebSearch tools follow permission rules, not the sandbox. Hooks, local MCP servers, and commands you type at the `!` prompt all run on your host, outside the boundary. So do commands that match `sandbox.excludedCommands` and commands retried unsandboxed. This is enough to make everyday work safer, but it is *not* enough for an unattended session. To put every tool, hook, and MCP server behind one boundary without Docker, run the whole Claude Code process through the [sandbox runtime](https://github.com/anthropic-experimental/sandbox-runtime). It is currently a research preview whose configuration format may still change.
+
+### The Codex sandbox
+
+Codex runs every local command inside its sandbox by default: Seatbelt on macOS, bubblewrap and seccomp on Linux and WSL. There is no separate switch to turn on, and approvals are requests to go *beyond* the sandbox rather than the only line of defense. In a version-controlled folder, Codex starts with workspace writes and `on-request` approvals; elsewhere it starts read-only. See OpenAI's [approvals and security](https://learn.chatgpt.com/docs/agent-approvals-security) documentation.
+
+The boundary is described by a **permission profile** (currently in beta). Three are built in:
+
+- **`:read-only`** — commands can read but not write.
+- **`:workspace`** — commands can write inside the active workspace roots and the system temp directories. It keeps `.git`, `.agents`, `.codex`, and `.aws` read-only even inside the workspace.
+- **`:danger-full-access`** — no local sandbox.
+
+You can define a narrower profile by extending a built-in one and adding `read`, `write`, or `deny` rules for paths. Where rules overlap, `deny` beats `write` and `write` beats `read`:
+
+```toml
+default_permissions = "project-edit"
+
+[permissions.project-edit]
+extends = ":workspace"
+
+[permissions.project-edit.filesystem.":workspace_roots"]
+"**/*.env" = "deny"
+```
+
+This is a workspace-scoped OS boundary with one more hole closed: commands cannot read `.env` files anywhere in the workspace. OpenAI documents glob deny rules for Linux, WSL, and Windows, so check the [permissions documentation](https://learn.chatgpt.com/docs/permissions) before relying on one on macOS.
+
+Older configurations express the same boundary with `sandbox_mode = "workspace-write"` (and the `--sandbox` flag), with network access under `[sandbox_workspace_write]`. The two models do not compose. Use either `default_permissions` with `[permissions]` profiles, or `sandbox_mode`, but not both. If `sandbox_mode` appears in any loaded config file, or `--sandbox` is passed, Codex uses the older model and ignores your profile. Profiles are the more expressive replacement. The older settings are not formally deprecated, but because both this area and its syntax are evolving, check the current documentation before writing either one into shared configuration.
+
+On a system that blocks the operations bubblewrap needs, Codex cannot enforce restricted profiles. As with Claude Code, test that the sandbox actually works on a shared machine rather than assuming it does.
+
+### Filesystem access compared
+
+Claude Code has two paths to your files, and they are controlled separately. Its built-in Read and Edit tools are governed by permission rules. Bash commands, and every program Bash launches, are governed by the sandbox when it is on. A rule such as
+
+```json
+"deny": ["Read(~/.ssh/**)"]
+```
+
+stops Claude's Read tool, and it stops `cat ~/.ssh/id_ed25519` because Claude recognizes that command. Without the sandbox, it does not stop a Python script that opens the file itself. With the sandbox on, Claude Code merges the deny rule into the sandbox, and the kernel refuses the script as well. The reverse does not hold: a path listed only in `sandbox.filesystem.denyRead` blocks sandboxed commands but not the Read tool.
+
+These settings tighten both paths:
+
+```json
+{
+  "permissions": {
+    "blockReadsOutsideWorkingDirectories": true,
+    "blockWritesOutsideWorkingDirectories": true
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false
+  }
+}
+```
+
+`blockReadsOutsideWorkingDirectories` makes the file tools refuse reads outside your working directories in every mode, and also removes sandboxed commands' read access to your home directory. `blockWritesOutsideWorkingDirectories` does the same for the Write, Edit, and NotebookEdit tools, but it does not limit shell commands, MCP tools, or hooks. The sandbox does that for shell commands. Together, they bring Claude Code close to Codex's default posture. They are also restrictive: an analysis that reads reference data from elsewhere on disk will need those directories added explicitly. Treat this as a starting point for confined work, not a setting everyone should copy. See the [permissions](https://code.claude.com/docs/en/permissions) and [sandboxing](https://code.claude.com/docs/en/sandboxing) documentation for the details.
+
+Codex has a single path, because its file editing and its commands both run inside the same sandbox. A `deny` rule in a profile is enforced by the operating system for every command, with no separate tool-level rule to keep in sync.
+
+#### Temporary and additional directories
+
+Real work rarely stays inside one directory. A tool writes scratch files to a temp directory, or an analysis reads a shared reference database elsewhere on disk. Grant that access explicitly rather than widening the whole boundary.
+
+**In Claude Code**, sandboxed commands can write to a per-user temp directory by default. Claude Code points `$TMPDIR` at it for sandboxed commands, so most tools work without configuration. Unsandboxed commands keep your shell's `$TMPDIR`, which is a different directory, so pass files between the two through the working directory instead. `/tmp` itself is not among the documented defaults. To allow a path there, or any other path, for sandboxed commands only, use `sandbox.filesystem.allowWrite`:
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "filesystem": {
+      "allowWrite": ["/tmp/build", "~/.cache/pip"]
+    }
+  }
+}
+```
+
+Sandbox paths use ordinary conventions (`/` absolute, `~/` home), unlike the `//` and `/` anchors of Read and Edit rules. On Linux, a path that does not yet exist when the session starts has no effect, so create it first.
+
+To give the agent a whole directory to work in, add it as a **working directory**: `claude --add-dir <path>` at launch, `/add-dir <path>` during a session, or persistently in settings:
+
+```json
+{
+  "permissions": {
+    "additionalDirectories": ["~/data/reference-genomes"]
+  }
+}
+```
+
+An added directory is treated like the original: Claude's file tools can read it without prompts and edit it as the permission mode allows, and sandboxed commands can write to it. It also gets through `blockReadsOutsideWorkingDirectories` and `blockWritesOutsideWorkingDirectories`, which is how you open one exception in an otherwise confined setup. Use `additionalDirectories` when you want both paths to the files open. Use `sandbox.filesystem.allowWrite` when only commands need to write somewhere, such as a cache.
+
+**In Codex**, `:workspace` already allows writes to the temp directories, named `:tmpdir` (`$TMPDIR`) and `:slash_tmp` (`/tmp`) in profile rules. A profile extending `:workspace` inherits that. Deny them if commands should not write there:
+
+```toml
+[permissions.project-edit.filesystem]
+":tmpdir" = "deny"
+":slash_tmp" = "deny"
+```
+
+Grant other directories in the same table, by absolute or `~/` path, with `read` or `write`:
+
+```toml
+[permissions.project-edit.filesystem]
+"~/data/reference-genomes" = "read"
+"/scratch/myproject" = "write"
+```
+
+Alternatively, make a directory a **workspace root**, so that it receives the same rules as the main workspace:
+
+```toml
+[permissions.project-edit.workspace_roots]
+"~/code/shared-lib" = true
+```
+
+Prefer `read` for anything the agent only consumes, and resist granting `:root` or your home directory to save typing. A narrow, explicit list of directories is what keeps the boundary meaningful. The older `sandbox_mode` model has its own settings for extra writable directories; see the current Codex documentation if you are still using it.
+
+### Network access compared
+
+Permitting network access does not have to mean permitting the entire Internet. Both harnesses can route command traffic through a proxy that checks each destination against a domain list.
+
+In Claude Code, sandboxed commands have no direct connection to the host network. Their traffic goes through a proxy that Claude Code runs outside the sandbox, which checks each hostname against your allow and deny lists:
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "network": {
+      "allowedDomains": [
+        "github.com",
+        "*.githubusercontent.com"
+      ],
+      "strictAllowlist": true
+    }
+  }
+}
+```
+
+Without `strictAllowlist`, a connection to an unlisted host prompts or is refused, depending on the permission mode. With it, the connection is always refused. `strictAllowlist` is honored only in user or managed settings, not in a project's settings. Tools that ignore proxy variables, such as plain `ssh`, cannot connect from inside the sandbox at all. This policy applies to **sandboxed shell processes** only. WebFetch is governed by `WebFetch(domain:...)` permission rules instead, and MCP servers and hooks reach the network directly.
+
+Codex keeps command network access off by default. Enabling it and restricting it are two separate settings:
+
+```toml
+[features]
+network_proxy = true
+
+[permissions.project-edit.network]
+enabled = true
+
+[permissions.project-edit.network.domains]
+"github.com" = "allow"
+"*.github.com" = "allow"
+```
+
+`network.enabled = true` lets commands use the network. Only the proxy, turned on by `features.network_proxy`, enforces the domain list. With network enabled and the proxy off, commands have direct, unrestricted network access and the domain rules are silently not applied. Where entries conflict, `deny` wins over `allow`.
+
+Codex's proxy filters local commands only. OpenAI states that it does not filter web search, app or connector tool calls, MCP server connections, or browser and computer-use activity, each of which has its own configuration.
+
+### MCP servers, web tools, and credentials
+
+> **A secure local shell sandbox does not automatically make MCP safe.**
+
+An MCP server is a separate program that can reach whatever its own implementation and credentials allow, locally or remotely. Web search, web fetch, browser tools, and connectors to hosted services may likewise run outside the local command sandbox, or entirely on someone else's servers. In both harnesses, these tools are controlled through their own permission rules or approvals, not by the sandbox. Codex always asks before an MCP or connector call that the tool itself marks as destructive, but that depends on the tool's own annotation.
+
+For either harness, treat these as four separate security questions:
+
+1. **Local process isolation** — what can a command running on this machine reach?
+2. **Model and harness permissions** — what will the agent attempt, and what will it ask about?
+3. **MCP and tool permissions** — what can each additional tool do, and with whose authority?
+4. **Credentials** — what can the keys and tokens in the agent's reach do elsewhere?
+
+The last question is the one the [agent plane and compute plane](#system-level-control) distinction is about. A perfectly sandboxed agent that holds an unrestricted SSH key for a cluster can still delete data, read other files, and submit jobs there. The local sandbox constrains the agent's machine, not the machines its credentials open.
+
+### Autonomy without removing the boundary
+
+"Never ask me" and "disable the sandbox" are different requests, and unattended work usually needs only the first.
+
+In Codex, the approval policy controls the first and the profile controls the second:
+
+```toml
+approval_policy = "never"
+default_permissions = ":workspace"
+```
+
+or, in the older model, `codex --sandbox workspace-write --ask-for-approval never`. This says: do not interrupt me to ask for more access, do everything possible inside the sandbox, and let anything that needs more access fail. The workspace boundary still holds, and nobody is asked to widen it. By contrast, `:danger-full-access` with approvals off removes the boundary itself; the `--dangerously-bypass-approvals-and-sandbox` flag, also spelled `--yolo`, does both at once. If you want fewer interruptions but still want escalations reviewed, keep `on-request` approvals and set `approvals_reviewer = "auto_review"`, which sends eligible requests to a reviewer agent and refuses them if the review fails.
+
+In Claude Code, few prompts and a real boundary are also separate choices. Auto mode or sandbox auto-allow reduces prompts. Only the sandbox, configured so that it cannot be bypassed, provides the boundary:
+
+```json
+"sandbox": {
+  "enabled": true,
+  "failIfUnavailable": true,
+  "allowUnsandboxedCommands": false
+}
+```
+
+`failIfUnavailable` stops Claude Code from silently running unsandboxed when the sandbox cannot start. `allowUnsandboxedCommands: false` matters because, by default, a command that fails inside the sandbox can be retried outside it. That is convenient interactively, but in an unattended session it turns the sandbox into a suggestion. With the setting off, a command that cannot run inside the sandbox simply fails.
+
+`sandbox.excludedCommands` deliberately makes holes in the same boundary. An excluded command runs with no filesystem restrictions and no network proxy, so treat each entry as granting that command your account's full capabilities, including access to anything it is asked to read or contact.
 
 ### Separate user accounts
 
@@ -310,3 +561,17 @@ For long unsupervised coding sessions I use either a dedicated virtual machine i
 The practical requirements are the same either way. Keep nothing on it you cannot lose, give it credentials scoped to the one project rather than your usual keys, and push work to git rather than trusting the machine to hold it.
 
 [Working Across Computers](working-across-computers.md) explains how to operate a dedicated machine over SSH, keep the agent alive with tmux, or leave the agent local while sending heavy computation elsewhere.
+
+## Choosing a boundary
+
+For ordinary agent work, give the agent enough autonomy to work productively **inside a deliberately small capability boundary**. A workspace-scoped sandbox, a short network allowlist, and credentials scoped to the project let an agent run for a long stretch without prompts while keeping the damage it can do small. Where you can, make forbidden actions technically impossible rather than relying on the model or a classifier to decide not to perform them.
+
+The built-in sandboxes are designed for commands the agent runs on your behalf. Neither encloses every tool either harness can use, and both depend on the host supporting them. Put the entire agent process behind an outer boundary — a separate account, a container, a VM, or a dedicated machine — when:
+
+- the work is unattended, or runs with approvals or the sandbox turned off;
+- the code, data, or web content the agent will read is untrusted;
+- the agent needs MCP servers, hooks, or other tools that would otherwise run unconfined on your host;
+- the built-in sandbox is unavailable, as it often is on shared systems;
+- a policy requires separation the sandbox cannot demonstrate.
+
+None of these boundaries limits what the agent's credentials can do elsewhere. Scope those separately.

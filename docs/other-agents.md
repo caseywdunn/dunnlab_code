@@ -46,7 +46,7 @@ Claude Code presents several [permission modes](https://code.claude.com/docs/en/
 Codex makes the two underlying controls especially explicit:
 
 - The **sandbox policy** determines what a command can technically read, write, or reach. The three basic modes are `read-only`, `workspace-write`, and `danger-full-access`.
-- The **approval policy** determines when Codex stops to ask you. The main choices are `on-request`, `untrusted`, and `never`; [Auto-review](https://developers.openai.com/codex/sandboxing/auto-review) can instead evaluate eligible approval requests automatically without removing the sandbox boundary.
+- The **approval policy** determines when Codex stops to ask you. The main choices are `on-request` and `never` (`untrusted` has been retired); [Auto-review](https://developers.openai.com/codex/sandboxing/auto-review) can instead evaluate eligible approval requests automatically without removing the sandbox boundary.
 
 Useful Codex starting points include:
 
@@ -54,7 +54,6 @@ Useful Codex starting points include:
 |---|---|
 | **Read-only** — `--sandbox read-only --ask-for-approval on-request` | Inspects the project and answers questions; asks before edits, command execution, or network access. Good for planning and review. |
 | **Auto** — `--sandbox workspace-write --ask-for-approval on-request` | Reads, edits, and runs commands inside the workspace automatically; asks before leaving it or using the network. This is the normal local default. |
-| **Edit with command review** — `--sandbox workspace-write --ask-for-approval untrusted` | Can edit the workspace, but asks before running commands Codex does not classify as trusted. |
 | **Auto-review** — `--approve-for-me` | Keeps the `workspace-write` boundary while routing eligible approval requests through automatic review instead of making you click through them. |
 | **Unattended read-only** — `--sandbox read-only --ask-for-approval never` | Can inspect but not change the project and never interrupts for approval; useful in non-interactive checks. |
 | **Full access** — `--dangerously-bypass-approvals-and-sandbox` | Removes both the sandbox and approval prompts. Use only inside a separate environment whose isolation you trust. |
