@@ -107,4 +107,4 @@ Co-authors edit the `.docx` with track changes on. Track changes is not for acce
 
 ## Submission
 
-Use the [publication handoff](../dunnlab-research-lifecycle/references/publication.md) checks: author and contribution information, data and code availability, archived versions, and any AI-use statement. Confirm that `_results/` was synced from the archived analysis release and that the pre-render check reports no placeholders. Export figures in the journal's required formats from the bundle at submission time.
+Use the [publication handoff](../dunnlab-research-lifecycle/references/publication.md) checks: author and contribution information, data and code availability, archived versions, and any AI-use statement. Confirm that `_results/` was synced from the archived analysis release and that the pre-render check reports no placeholders. Export figures in the journal's required formats from the bundle at submission time, as vector files (PDF or EPS) wherever the journal accepts them.

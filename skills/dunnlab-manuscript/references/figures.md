@@ -55,4 +55,6 @@ A hand-assembled figure is the one place where a stale result can hide. Keep the
 
 ## Submission
 
-Journals often want figures as separate files in specific formats, such as TIFF or EPS, and at specific resolutions. Export them from the bundle's files at submission time rather than keeping a second set in the repository.
+Journals often want figures as separate files in specific formats and at specific resolutions. Export them from the bundle's files at submission time rather than keeping a second set in the repository.
+
+Submit figures as vector art wherever the journal accepts it, usually PDF or EPS, exported from the vector `.pdf` with fonts embedded. A vector file stays sharp when the journal scales it for layout and lets production staff fix a label without redrawing the figure. Submit raster formats, such as TIFF, only for raster images like micrographs, or when the journal's instructions require them; then export from the vector file at the journal's required resolution rather than resampling the PNG.
